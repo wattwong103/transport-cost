@@ -65,9 +65,11 @@
       buildPlaces();
       renderChips();
       document.getElementById('method').innerHTML =
-        'Public transport: best route on the rail, BMTA bus and boat network, paying a fare each time you board, ' +
-        'with up to 1 km of walking at each end. Road modes use straight-line distance × 1.35. Fares as of ' +
-        esc(r[0].updated) + ' (air-con bus fares). <a href="compare.html">Fare tables</a>';
+        'Public transport: best route on the rail, bus (BMTA, Thai Smile and private routes) and boat network, ' +
+        'paying a fare each time you board, with up to 1 km of walking at each end (2 km where stops are sparse). ' +
+        'Road modes use straight-line distance × 1.35. Fares as of ' +
+        esc(r[0].updated) + ' (air-con bus fares). <a href="compare.html">Fare tables</a><br>' +
+        BKK.feedCredit(TransitGraph.network());
       document.getElementById('loading').classList.add('hidden');
       setOrigin(origin.lat, origin.lng, origin.name);
     }).catch(function (err) {

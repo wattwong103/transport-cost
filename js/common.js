@@ -95,11 +95,20 @@ var BKK = (function () {
       '<div class="pop-meta">Station code ' + esc(code) + '</div>';
   }
 
+  // Attribution required by the national GTFS feed's CC BY 4.0 licence
+  function feedCredit(net) {
+    var v = net && net.meta && net.meta.feedVersion;
+    var when = v && v.length === 8 ? v.slice(0, 4) + '-' + v.slice(4, 6) + '-' + v.slice(6) : '';
+    return 'Bus and boat routes: national GTFS feed by the Office of Transport and Traffic Policy and Planning (OTP)' +
+      (when ? ', version ' + when : '') +
+      ', <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.';
+  }
+
   // Short label used on itinerary pills: "BTS", "MRT", bus number, "Boat"
   function shortLabel(leg) {
     if (leg.type === 'walk') return 'Walk';
-    if (leg.type === 'bus') return leg.route.n;
-    if (leg.type === 'boat') return 'Boat';
+    if (leg.type === 'bus') return leg.route.n.replace(/\s*\(.*\)$/, '');   // "4-60 (509)" -> "4-60"
+    if (leg.type === 'boat') return leg.fareId === 'ferry' ? 'Ferry' : /^cp_/.test(leg.fareId) ? 'Express boat' : 'Boat';
     var n = leg.lines[0].n;
     if (/^BTS/.test(n)) return 'BTS';
     if (/^MRT (\w+)/.test(n)) return n.replace(/^MRT (\w+).*/, '$1');
@@ -111,6 +120,6 @@ var BKK = (function () {
 
   return {
     CENTER: CENTER, TOUCH: TOUCH, tapWord: tapWord, esc: esc, fmtMin: fmtMin, fmtKm: fmtKm,
-    createMap: createMap, getJSON: getJSON, drawRail: drawRail, shortLabel: shortLabel,
+    createMap: createMap, getJSON: getJSON, drawRail: drawRail, shortLabel: shortLabel, feedCredit: feedCredit,
   };
 })();

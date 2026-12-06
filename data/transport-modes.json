@@ -1,12 +1,12 @@
 {
-  "updated": "2026-11-04",
+  "updated": "2026-12-06",
   "currency": "THB",
   "notes": [
     "Adult single-journey fares. Discounts for students, seniors and children are not modelled.",
     "The government 20-baht flat fare is not in force: the all-line phase was cancelled by Cabinet on 23 Jun 2026.",
-    "Red and Purple lines: a 40 THB/day cap applies to EMV contactless cards from 1 Dec 2025 to 30 Nov 2026 (not modelled per trip).",
-    "From 1 Jan 2027 Thai nationals registered in the Pao Tang app will pay at most 45 THB per rail journey across lines; foreigners pay normal fares.",
-    "Values marked \"estimate\" could not be confirmed from a 2025-2026 source."
+    "Red and Purple lines: the 40 THB/day cap for EMV contactless cards (30 THB for students) has been extended to 31 Dec 2027 (Cabinet, Nov 2026). It is not applied to single trips here.",
+    "From 1 Jan 2027 Thai nationals who register an EMV card in the Pao Tang app pay at most 45 THB per rail journey across lines, with the 17 THB entry fee charged once. Foreigners pay normal fares.",
+    "Values marked \"estimate\" could not be confirmed from a 2025–2026 source."
   ],
   "modes": [
     {
@@ -162,7 +162,8 @@
           "url": "https://www.thaipbs.or.th/news/content/506400",
           "date": "2026-05-26"
         }
-      ]
+      ],
+      "accuracy": "Table from the Royal Gazette notice effective 3 Jul 2026. The national GTFS feed (Dec 2026) still lists the previous 17–45 THB table."
     },
     {
       "id": "mrt_purple",
@@ -175,46 +176,42 @@
         "table": [
           {
             "upTo": 1,
-            "fare": 14
-          },
-          {
-            "upTo": 2,
             "fare": 17
           },
           {
+            "upTo": 2,
+            "fare": 19
+          },
+          {
             "upTo": 3,
-            "fare": 20
+            "fare": 22
           },
           {
             "upTo": 4,
-            "fare": 23
+            "fare": 24
           },
           {
             "upTo": 5,
-            "fare": 25
-          },
-          {
-            "upTo": 6,
             "fare": 27
           },
           {
-            "upTo": 7,
+            "upTo": 6,
             "fare": 30
           },
           {
+            "upTo": 7,
+            "fare": 32
+          },
+          {
             "upTo": 8,
-            "fare": 33
+            "fare": 35
           },
           {
             "upTo": 9,
-            "fare": 36
-          },
-          {
-            "upTo": 10,
             "fare": 38
           },
           {
-            "upTo": 11,
+            "upTo": 10,
             "fare": 40
           },
           {
@@ -233,8 +230,8 @@
       "speedKmh": 40,
       "waitMin": 4,
       "hours": "05:30–00:00",
-      "description": "Nonthaburi to Tao Poon. 14–42 THB; 40 THB daily cap with EMV cards until 30 Nov 2026.",
-      "accuracy": "Range confirmed; per-station steps are estimates.",
+      "description": "Nonthaburi to Tao Poon. 17–42 THB by distance; 40 THB daily cap with EMV cards until 31 Dec 2027.",
+      "accuracy": "Steps are the most common fare in the national GTFS feed for each number of stations; actual fares vary by ±1–2 THB because the line charges by distance.",
       "sources": [
         {
           "label": "Thansettakij — Purple Line fares from 3 Jul 2026",
@@ -245,6 +242,11 @@
           "label": "Thansettakij — 40 THB daily cap (Red/Purple)",
           "url": "https://www.thansettakij.com/economy/megaproject/644902",
           "date": "2025-11-25"
+        },
+        {
+          "label": "OTP national GTFS feed — origin–destination fare table (feed version 20261205)",
+          "url": "https://namtang-api.otp.go.th/download/namtang-gtfs.zip",
+          "date": "2026-12-05"
         }
       ]
     },
@@ -263,7 +265,7 @@
           },
           {
             "upTo": 2,
-            "fare": 23
+            "fare": 24
           },
           {
             "upTo": 3,
@@ -275,19 +277,15 @@
           },
           {
             "upTo": 5,
-            "fare": 33
+            "fare": 35
           },
           {
             "upTo": 6,
-            "fare": 36
+            "fare": 38
           },
           {
             "upTo": 7,
-            "fare": 39
-          },
-          {
-            "upTo": 8,
-            "fare": 42
+            "fare": 41
           },
           {
             "upTo": 999,
@@ -299,12 +297,17 @@
       "waitMin": 4,
       "hours": "06:00–00:00",
       "description": "Monorail, Lat Phrao to Samrong. 15–45 THB.",
-      "accuracy": "Range confirmed; per-station steps from a secondary source (low confidence).",
+      "accuracy": "Steps are the most common fare in the national GTFS feed for each number of stations; actual fares vary by ±1–2 THB because the line charges by distance.",
       "sources": [
         {
           "label": "Yellow Line fare table (secondary)",
           "url": "https://www.toyotasure.com/contentdetail/contentdetailsui/id20260225-735",
           "date": "2026-02-25"
+        },
+        {
+          "label": "OTP national GTFS feed — origin–destination fare table (feed version 20261205)",
+          "url": "https://namtang-api.otp.go.th/download/namtang-gtfs.zip",
+          "date": "2026-12-05"
         }
       ]
     },
@@ -319,47 +322,35 @@
         "table": [
           {
             "upTo": 1,
-            "fare": 15
-          },
-          {
-            "upTo": 2,
-            "fare": 17
-          },
-          {
-            "upTo": 3,
             "fare": 18
           },
           {
-            "upTo": 4,
-            "fare": 19
-          },
-          {
-            "upTo": 5,
-            "fare": 21
-          },
-          {
-            "upTo": 6,
+            "upTo": 2,
             "fare": 23
           },
           {
-            "upTo": 7,
-            "fare": 25
+            "upTo": 3,
+            "fare": 26
           },
           {
-            "upTo": 9,
-            "fare": 27
+            "upTo": 4,
+            "fare": 29
           },
           {
-            "upTo": 12,
+            "upTo": 5,
             "fare": 32
           },
           {
-            "upTo": 15,
-            "fare": 35
+            "upTo": 6,
+            "fare": 34
           },
           {
-            "upTo": 18,
-            "fare": 38
+            "upTo": 7,
+            "fare": 39
+          },
+          {
+            "upTo": 8,
+            "fare": 40
           },
           {
             "upTo": 999,
@@ -377,13 +368,18 @@
       "speedKmh": 35,
       "waitMin": 4,
       "hours": "06:00–00:00",
-      "description": "Monorail, Nonthaburi Civic Center to Min Buri, with the Muang Thong Thani branch. 15–45 THB.",
-      "accuracy": "Range confirmed; per-station steps are estimates.",
+      "description": "Monorail, Nonthaburi Civic Center to Min Buri, with the Muang Thong Thani branch. 18–45 THB by distance.",
+      "accuracy": "Steps are the most common fare in the national GTFS feed for each number of stations; actual fares vary by ±1–2 THB because the line charges by distance.",
       "sources": [
         {
           "label": "Thansettakij — Pink Line opening fares",
           "url": "https://www.thansettakij.com/business/economy/585270",
           "date": "2024-01-08"
+        },
+        {
+          "label": "OTP national GTFS feed — origin–destination fare table (feed version 20261205)",
+          "url": "https://namtang-api.otp.go.th/download/namtang-gtfs.zip",
+          "date": "2026-12-05"
         }
       ]
     },
@@ -435,6 +431,11 @@
           "label": "Airport Rail Link fares (secondary guides, 2026)",
           "url": "https://en.wikipedia.org/wiki/Airport_Rail_Link_(Bangkok)",
           "date": "2026"
+        },
+        {
+          "label": "OTP national GTFS feed — origin–destination fare table (feed version 20261205)",
+          "url": "https://namtang-api.otp.go.th/download/namtang-gtfs.zip",
+          "date": "2026-12-05"
         }
       ]
     },
@@ -453,7 +454,7 @@
       "speedKmh": 60,
       "waitMin": 8,
       "hours": "05:30–00:00",
-      "description": "Dark Red (to Rangsit via Don Mueang) and Light Red (to Taling Chan). 12 THB + 1.50 THB/km, max 42 THB; 40 THB daily cap with EMV until 30 Nov 2026.",
+      "description": "Dark Red (to Rangsit via Don Mueang) and Light Red (to Taling Chan). 12 THB + 1.50 THB/km, max 42 THB; 40 THB daily cap with EMV until 31 Dec 2027.",
       "sources": [
         {
           "label": "Thai PBS — Red Line fare formula",
@@ -561,6 +562,41 @@
       ]
     },
     {
+      "id": "bus_tsb",
+      "type": "bus",
+      "name": "Thai Smile Bus (EV)",
+      "nameTh": "ไทย สมายล์ บัส",
+      "color": "#00A3E0",
+      "fare": {
+        "kind": "km",
+        "table": [
+          {
+            "upTo": 4,
+            "fare": 15
+          },
+          {
+            "upTo": 16,
+            "fare": 20
+          },
+          {
+            "upTo": 999,
+            "fare": 25
+          }
+        ]
+      },
+      "speedKmh": 15,
+      "waitMin": 10,
+      "hours": "05:00–23:00",
+      "description": "Electric air-con buses run by Thai Smile Bus: 15 THB up to 4 km, 20 THB to 16 km, 25 THB beyond; +2 THB on expressway routes.",
+      "sources": [
+        {
+          "label": "Thai Smile Bus fares (Wikipedia)",
+          "url": "https://en.wikipedia.org/wiki/Thai_Smile_Bus",
+          "date": "2026"
+        }
+      ]
+    },
+    {
       "id": "cp_orange",
       "type": "boat",
       "name": "Chao Phraya Express — Orange Flag",
@@ -596,6 +632,28 @@
       "waitMin": 20,
       "hours": "Weekday rush hours",
       "description": "Limited-stop rush-hour service Nonthaburi – Sathorn.",
+      "sources": [
+        {
+          "label": "Infoquest — Chao Phraya fares from 5 Oct 2026",
+          "url": "https://www.infoquest.co.th/2026/657646",
+          "date": "2026-10-01"
+        }
+      ]
+    },
+    {
+      "id": "cp_red",
+      "type": "boat",
+      "name": "Chao Phraya Express — Red Flag",
+      "nameTh": "เรือด่วนเจ้าพระยา ธงแดง",
+      "color": "#C62828",
+      "fare": {
+        "kind": "flat",
+        "fare": 33
+      },
+      "speedKmh": 30,
+      "waitMin": 20,
+      "hours": "Weekday rush hours",
+      "description": "Air-conditioned limited-stop service Nonthaburi – Sathorn.",
       "sources": [
         {
           "label": "Infoquest — Chao Phraya fares from 5 Oct 2026",
@@ -752,6 +810,23 @@
       "hours": "06:00–19:00",
       "description": "BMA canal boat Hua Lamphong – Thewet.",
       "accuracy": "Estimate — free service at launch.",
+      "sources": []
+    },
+    {
+      "id": "khlong_phasi",
+      "type": "boat",
+      "name": "Khlong Phasi Charoen Boat",
+      "nameTh": "เรือคลองภาษีเจริญ",
+      "color": "#2E8B57",
+      "fare": {
+        "kind": "flat",
+        "fare": 15
+      },
+      "speedKmh": 15,
+      "waitMin": 15,
+      "hours": "06:00–19:00",
+      "description": "Canal boat along Khlong Phasi Charoen (Thonburi), run for the BMA.",
+      "accuracy": "Estimate.",
       "sources": []
     },
     {

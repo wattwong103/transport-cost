@@ -12,7 +12,7 @@
     { id: 'road', label: 'Road' },
   ];
   // boats that only cover short or fixed stretches are left out of the distance comparison
-  var SKIP = { ferry: 1, khlong_padung: 1, khlong_bangkok_yai: 1, cp_yellow: 1, cp_green: 1, cp_local: 1, cp_tourist: 1, smart_ferry: 1 };
+  var SKIP = { ferry: 1, khlong_padung: 1, khlong_bangkok_yai: 1, khlong_phasi: 1, cp_yellow: 1, cp_red: 1, cp_green: 1, cp_local: 1, cp_tourist: 1, smart_ferry: 1 };
   var DEFAULT_CHART = ['bts', 'mrt_blue', 'srt_red', 'bus_ac', 'bus_nonac', 'cp_orange', 'taxi', 'grab_car', 'motorcycle'];
 
   var modes = [], data = null, rail = null, spacing = {};
@@ -272,9 +272,18 @@
     var l = layers[k];
     l.on = !l.on;
     if (k === 'bus' && !l.layer) {
-      BKK.getJSON('longdo data/longdomap-bus-gtfs/routes.geojson').then(function (gj) {
-        l.layer = L.geoJSON(gj, { style: { color: '#E67E22', weight: 1.2, opacity: 0.35 },
-          onEachFeature: function (f, lay) { lay.bindPopup('Bus ' + esc(f.properties.route_name || '')); } });
+      // bus routes drawn through their stops, from the national GTFS network
+      BKK.getJSON('data/transit-network.json').then(function (net) {
+        l.layer = L.layerGroup();
+        var renderer = L.canvas({ padding: 0.3 });
+        net.routes.forEach(function (rt) {
+          if (rt.k !== 'b') return;
+          var color = rt.f === 'bus_tsb' ? '#00A3E0' : '#E67E22';
+          L.polyline(rt.s.map(function (i) { return [net.stops[i][0], net.stops[i][1]]; }),
+            { color: color, weight: 1.2, opacity: 0.35, renderer: renderer })
+            .bindPopup('<div class="pop-title">Bus ' + esc(rt.n) + '</div>' + esc(rt.d || rt.dTh || ''))
+            .addTo(l.layer);
+        });
         if (l.on) l.layer.addTo(map);
       });
     } else if (l.layer) {
