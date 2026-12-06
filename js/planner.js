@@ -51,7 +51,8 @@
       buildPlaces(r[1]);
       document.getElementById('faresNote').innerHTML =
         'Fares as of ' + esc(r[0].updated) + '. Bus and boat fares assume one ticket per boarding; ' +
-        'rail fares follow each operator’s table. <a href="compare.html">See all fare tables</a>.';
+        'rail fares follow each operator’s table. <a href="compare.html">See all fare tables</a>.<br>' +
+        BKK.feedCredit(TransitGraph.network());
       document.getElementById('loading').classList.add('hidden');
       renderExamples();
       compute();
@@ -256,6 +257,15 @@
     return '<div class="leg-ic" style="background:' + l.color + ';font-size:' + (txt.length > 3 ? 9 : 11) + 'px">' + esc(txt) + '</div>';
   }
 
+  // "From → To", with the Thai stop names underneath when the feed has them
+  function stopPair(l) {
+    var html = esc(l.from) + ' → ' + esc(l.to);
+    if (l.fromTh || l.toTh) {
+      html += '<br><span class="muted" lang="th">' + esc(l.fromTh || l.from) + ' → ' + esc(l.toTh || l.to) + '</span>';
+    }
+    return html;
+  }
+
   function renderItinerary(r) {
     var html = r.legs.map(function (l) {
       if (l.type === 'walk') {
@@ -268,12 +278,16 @@
         sub = esc(l.from) + (l.fromCode ? ' <span class="muted">' + l.fromCode + '</span>' : '') +
           ' → ' + esc(l.to) + (l.toCode ? ' <span class="muted">' + l.toCode + '</span>' : '');
       } else if (l.type === 'bus') {
-        title = 'Bus ' + esc(l.route.n);
-        sub = (l.route.d ? 'towards ' + esc(l.route.d.split(' - ').pop()) + '<br>' : '') +
-          esc(l.from) + ' → ' + esc(l.to);
+        var operator = l.fareId === 'bus_tsb' ? ' <span class="muted">Thai Smile</span>' : '';
+        title = 'Bus ' + esc(l.route.n) + operator;
+        var dest = (l.route.d || l.route.dTh || '').split(/\s[-–]\s/).pop();
+        sub = (dest ? 'towards ' + esc(dest) + '<br>' : '') + stopPair(l);
       } else {
-        title = esc(l.route.n);
-        sub = esc(l.from) + ' → ' + esc(l.to);
+        title = esc(l.mode ? l.mode.name : l.route.n);
+        if (l.fareId === 'ferry' || l.fareId === 'smart_ferry') {
+          title += ' <span class="muted">' + esc(l.route.d || l.route.n) + '</span>';
+        }
+        sub = stopPair(l);
       }
       var unit = l.type === 'rail' ? 'station' : 'stop';
       return '<div class="leg">' + legIcon(l) + '<div><div class="leg-title">' + title + '</div>' +
@@ -352,6 +366,13 @@
     });
     if (points.o && !points.d) setPicking('d');
   }
+
+  // Opening another trip link while the page is open only changes the hash.
+  // (writeHash uses replaceState, which does not fire this event, so no loop.)
+  window.addEventListener('hashchange', function () {
+    readHash();
+    compute();
+  });
 
   init();
 })();

@@ -20,7 +20,8 @@ var TransitGraph = (function () {
     walkDetour: 1.3,          // street network vs straight line
     transferWalkM: 400,       // max walk between two stops
     accessWalkM: 1000,        // max walk from origin / to destination
-    accessWalkMaxM: 2000,     // fallback when nothing is within accessWalkM
+    accessWalkMaxM: 2000,     // fallback when few stops are within accessWalkM
+    minAccessStops: 6,
     xferMin: 3,               // platform change inside a fare system
     dwellMin: { r: 0.5, b: 0.35, o: 0.4 },
     accessMin: { r: 3, b: 0, o: 1 },   // stairs, ticket gates, pier gangway (on boarding)
@@ -115,10 +116,13 @@ var TransitGraph = (function () {
     return kind === 'r' ? 35 : kind === 'b' ? 14 : 15;
   }
 
-  function waitFor(fareId, kind) {
-    var m = modes[fareId];
+  // Expected wait for a route: half its headway from the GTFS feed when known
+  // (capped, since long headways are usually timetabled), else the mode default.
+  function waitFor(route) {
+    if (route.h) return Math.max(1.5, Math.min(route.h / 2, 20));
+    var m = modes[route.f];
     if (m && m.waitMin != null) return m.waitMin;
-    return kind === 'r' ? 4 : kind === 'b' ? 10 : 10;
+    return route.k === 'r' ? 4 : 10;
   }
 
   // ---------------------------------------------------------------
@@ -324,7 +328,7 @@ var TransitGraph = (function () {
           var rv = nodeRoute[v];
           if (!routeOk[rv]) continue;
           var rt = routes[rv];
-          nt += waitFor(rt.f, rt.k) + (CFG.accessMin[rt.k] || 0);
+          nt += waitFor(rt) + (CFG.accessMin[rt.k] || 0);
           lb = nf; lk = 0; ls = 0;
           nf = lb + legFare(modes[rt.f], { km: 0, stops: 0 });
         } else if (type === T_RIDE) {
@@ -348,18 +352,30 @@ var TransitGraph = (function () {
     return { cost: cost, time: time, fare: fare, walkKm: walkKm, prev: prev, profile: prof };
   }
 
-  function sourcesNear(lat, lng) {
+  // Stops within a normal walk; where there are only a few (river bends,
+  // suburbs), look further so a pier or main road 1–2 km away still counts.
+  function accessStops(lat, lng) {
     var near = nearbyStops(lat, lng, CFG.accessWalkM / 1000);
-    if (!near.length) near = nearbyStops(lat, lng, CFG.accessWalkMaxM / 1000);
-    return near.map(function (n) { return { stop: n.idx, walkKm: n.km }; });
+    if (near.length < CFG.minAccessStops) near = nearbyStops(lat, lng, CFG.accessWalkMaxM / 1000);
+    return near;
+  }
+
+  function sourcesNear(lat, lng) {
+    return accessStops(lat, lng).map(function (n) { return { stop: n.idx, walkKm: n.km }; });
   }
 
   // ---------------------------------------------------------------
   // Itineraries
   // ---------------------------------------------------------------
+  // English name when the feed has one, else Thai, else a generic label
   function stopName(i) {
     var s = net.stops[i];
-    return s[3] || (s[2] === 'b' ? 'Bus stop' : s[2] === 'o' ? 'Pier' : 'Station');
+    return s[3] || s[4] || (s[2] === 'b' ? 'Bus stop' : s[2] === 'o' ? 'Pier' : 'Station');
+  }
+
+  function stopNameTh(i) {
+    var s = net.stops[i];
+    return s[4] && s[4] !== s[3] ? s[4] : '';
   }
 
   function buildLegs(res, endStop) {
@@ -423,13 +439,15 @@ var TransitGraph = (function () {
           route: rt0,
           lines: lines,
           from: stopName(startStop),
+          fromTh: stopNameTh(startStop),
           to: stopName(endS),
+          toTh: stopNameTh(endS),
           fromCode: net.codes[startStop] || null,
           toCode: net.codes[endS] || null,
           stops: legStopsN,
           km: legKmN,
           minutes: tEnd - tStart,
-          wait: waitFor(rt0.f, rt0.k) + (CFG.accessMin[rt0.k] || 0),
+          wait: waitFor(rt0) + (CFG.accessMin[rt0.k] || 0),
           fare: res.fare[chain[j]] - res.fare[a],
           path: pts,
           color: rt0.c || (mode && mode.color) || '#666',
@@ -474,8 +492,7 @@ var TransitGraph = (function () {
     var src = sourcesNear(oLat, oLng);
     if (!src.length) return null;
     var res = search(src, { profile: profile, allow: allow });
-    var dst = nearbyStops(dLat, dLng, CFG.accessWalkM / 1000);
-    if (!dst.length) dst = nearbyStops(dLat, dLng, CFG.accessWalkMaxM / 1000);
+    var dst = accessStops(dLat, dLng);
     var prof = res.profile, best = -1, bestC = Infinity;
     dst.forEach(function (d) {
       if (!isFinite(res.cost[d.idx])) return;
@@ -563,6 +580,8 @@ var TransitGraph = (function () {
     roadTrip: roadTrip,
     reachFrom: reachFrom,
     nearbyStops: nearbyStops,
+    stopName: stopName,
+    stopNameTh: stopNameTh,
     haversineKm: haversineKm,
     walkMin: walkMin,
     network: function () { return net; },

@@ -1,56 +1,62 @@
 #!/usr/bin/env python3
 """
 Build data/transit-network.json — the compact, route-level network the
-browser uses for journey planning and isolines (js/graph.js).
+browser uses for journey planning and reach maps (js/graph.js).
 
-Unlike a flat stop-to-stop graph, every bus route, boat service and rail
-line keeps its identity, so the client can charge a fare each time a
-passenger boards a vehicle and apply distance/station based fare tables
-per leg.
+Every bus route, boat service and rail line keeps its identity, so the
+client charges a fare each time a passenger boards and applies the mode's
+fare table per leg.
 
 Inputs
-  data/rail-network.json                 (scripts/build-rail-network.py)
-  longdo data/longdo-share/*.txt         BMTA GTFS (stops, routes, stop_times)
-  data/osm-boat-routes.geojson           boat routes + piers (OSM)
+  data/rail-network.json      rail lines and stations (scripts/build-rail-network.py)
+  National GTFS feed           Office of Transport and Traffic Policy and Planning
+                               (OTP, "namtang"), CC BY 4.0. Downloaded to
+                               .cache/namtang-gtfs.zip; pass --refresh to fetch again.
 
 Output schema
-  stops:   [[lat, lng, kind, name]]       kind: r=rail station, b=bus stop, o=pier
-  codes:   {stopIdx: "BL13"}              official code for rail stations
-  routes:  [{k, f, n, c?, s:[stopIdx]}]   k=kind, f=fare id (transport-modes.json)
-  railTransfers: [[a, b, walk_m]]          interchanges between rail stations
+  stops:   [[lat, lng, kind, nameEn, nameTh]]   kind: r=rail station, b=bus stop, o=pier
+  codes:   {stopIdx: "BL13"}                    official code for rail stations
+  routes:  [{k, f, id, n, d?, dTh?, c?, h?, s:[stopIdx]}]
+           k=kind, f=fare id (transport-modes.json), n=route name/number,
+           d/dTh=description EN/TH, h=typical headway in minutes, s=stop sequence
+  railTransfers: [[a, b, walk_m]]
   interchanges: [{name, nameTh, lat, lng, codes, busRoutes}]
 """
 
 import csv
+import io
 import json
 import math
 import os
 import re
+import sys
+import urllib.request
+import zipfile
 from collections import defaultdict
 from datetime import date
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAIL_PATH = os.path.join(REPO, 'data', 'rail-network.json')
-GTFS = os.path.join(REPO, 'longdo data', 'longdo-share')
-BOAT_PATH = os.path.join(REPO, 'data', 'osm-boat-routes.geojson')
 OUT_PATH = os.path.join(REPO, 'data', 'transit-network.json')
+FEED_URL = 'https://namtang-api.otp.go.th/download/namtang-gtfs.zip'
+FEED_CACHE = os.path.join(REPO, '.cache', 'namtang-gtfs.zip')
 
-PIER_TO_ROUTE_M = 250        # pier must be this close to a boat route line
-PIER_MERGE_M = 60            # pier points closer than this are one pier
-INTERCHANGE_RADIUS_M = 300   # bus stops counted as serving a rail station
+BBOX = (13.45, 14.10, 100.25, 100.95)   # lat min/max, lng min/max
+IN_BBOX_SHARE = 0.8                      # share of a route's stops that must be in BBOX
+INTERCHANGE_RADIUS_M = 300
+EXCLUDE_AGENCIES = {'TTA'}               # Saen Saep Minburi electric boat: stopped 30 Sep 2025
 
-# Boat services: (regex on OSM route name, fare id, display name)
-BOAT_SERVICES = [
-    (r'ธงส้ม', 'cp_orange', 'Chao Phraya Express — Orange Flag'),
-    (r'ธงเหลือง', 'cp_yellow', 'Chao Phraya Express — Yellow Flag'),
-    (r'ธงเขียว', 'cp_green', 'Chao Phraya Express — Green-Yellow Flag'),
-    (r'ไม่มีธง', 'cp_local', 'Chao Phraya Express — Local (no flag)'),
-    (r'ท่องเที่ยว', 'cp_tourist', 'Chao Phraya Tourist Boat (blue flag)'),
-    (r'Urban Line|City Line', 'smart_ferry', 'Chao Phraya Smart Ferry'),
-    (r'ประตูน้ำ|ศรีบุญเรือง|ผ่นฟ้า|ผ่านฟ้า', 'khlong', 'Khlong Saen Saep Boat'),
-    (r'ผดุงกรุงเกษม', 'khlong_padung', 'Khlong Phadung Krung Kasem Boat'),
-    (r'บางกอกใหญ่', 'khlong_bangkok_yai', 'Khlong Bangkok Yai Boat'),
-    (r'ข้ามฟาก', 'ferry', 'Cross-river Ferry'),
+# Boat services by route name (first match wins) -> fare id
+BOAT_FARES = [
+    (r'ธงแดง', 'cp_red'),
+    (r'ธงเขียวเหลือง', 'cp_green'),
+    (r'ธงเหลือง', 'cp_yellow'),
+    (r'ธงส้ม', 'cp_orange'),
+    (r'ไม่มีธง', 'cp_local'),
+    (r'แสนแสบ', 'khlong'),
+    (r'ผดุงกรุงเกษม', 'khlong_padung'),
+    (r'ภาษีเจริญ', 'khlong_phasi'),
+    (r'ข้ามฟาก', 'ferry'),
 ]
 
 
@@ -63,109 +69,183 @@ def hav_m(a, b):
     return 2 * R * math.asin(math.sqrt(h))
 
 
-def read_csv(name):
-    with open(os.path.join(GTFS, name), encoding='utf-8') as f:
-        return [{k: v.strip('"') for k, v in row.items()} for row in csv.DictReader(f)]
+def split_name(s):
+    """Feed names are 'Thai;English'. Returns (en, th)."""
+    parts = [p.strip() for p in (s or '').split(';', 1)]
+    th = parts[0]
+    en = parts[1] if len(parts) > 1 else ''
+    return en, th
+
+
+def get_feed(refresh):
+    if refresh or not os.path.exists(FEED_CACHE):
+        os.makedirs(os.path.dirname(FEED_CACHE), exist_ok=True)
+        print(f'downloading {FEED_URL} ...')
+        tmp = FEED_CACHE + '.part'
+        with urllib.request.urlopen(FEED_URL, timeout=300) as r, open(tmp, 'wb') as f:
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+        os.replace(tmp, FEED_CACHE)
+    return zipfile.ZipFile(FEED_CACHE)
+
+
+def rows(z, name):
+    with z.open(name) as fh:
+        yield from csv.DictReader(io.TextIOWrapper(fh, encoding='utf-8-sig'))
+
+
+PLACEHOLDER_NAMES = {'visual stop', 'จุดขึ้นลง', ''}
+NEAR_NAME_M = 400
+
+
+def is_placeholder(row):
+    return row[2] != 'r' and row[3].strip().lower() in PLACEHOLDER_NAMES and row[4].strip() in PLACEHOLDER_NAMES
+
+
+def hhmm(t):
+    h, m, *_ = (int(x) for x in t.split(':'))
+    return h * 60 + m
 
 
 class Stops:
     def __init__(self):
         self.rows = []
 
-    def add(self, lat, lng, kind, name):
-        self.rows.append([round(lat, 6), round(lng, 6), kind, name or ''])
+    def add(self, lat, lng, kind, en, th):
+        self.rows.append([round(lat, 6), round(lng, 6), kind, en or '', th or ''])
         return len(self.rows) - 1
 
 
 def main():
+    z = get_feed('--refresh' in sys.argv)
+    feed_info = next(rows(z, 'feed_info.txt'), {})
     stops = Stops()
     routes = []
 
-    # ---------------- rail ----------------
+    # ---------------- rail (curated, from OSM) ----------------
     rail = json.load(open(RAIL_PATH, encoding='utf-8'))
     code_idx = {}
     for code, s in rail['stations'].items():
-        code_idx[code] = stops.add(s['lat'], s['lng'], 'r', s['name'])
+        code_idx[code] = stops.add(s['lat'], s['lng'], 'r', s['name'], s['nameTh'])
     codes = {i: c for c, i in code_idx.items()}
-    names_th = {code_idx[c]: s['nameTh'] for c, s in rail['stations'].items()}
     for line in rail['lines']:
         routes.append({'k': 'r', 'f': line['fare'], 'id': line['id'], 'n': line['name'],
-                       'c': line['color'], 's': [code_idx[c] for c in line['stations']]})
+                       'dTh': line['nameTh'], 'c': line['color'],
+                       's': [code_idx[c] for c in line['stations']]})
     rail_transfers = [[code_idx[t['a']], code_idx[t['b']], t['walk_m']] for t in rail['transfers']]
-    print(f"rail: {len(code_idx)} stations, {len(rail['lines'])} lines, {len(rail_transfers)} transfers")
+    print(f"rail: {len(code_idx)} stations, {len(rail['lines'])} lines")
 
-    # ---------------- bus (GTFS) ----------------
-    gtfs_stops = {r['stop_id']: r for r in read_csv('stops.txt')}
-    route_meta = {r['route_id']: r for r in read_csv('routes.txt')}
-    trips = defaultdict(list)
-    for r in read_csv('stop_times.txt'):
-        trips[r['trip_id']].append((int(r['stop_sequence']), r['stop_id']))
-    bus_idx = {}
-    for sid, r in gtfs_stops.items():
-        name = re.sub(r'^ป้ายรถประจำทาง\s*', '', r['stop_name']).strip()
-        bus_idx[sid] = stops.add(float(r['stop_lat']), float(r['stop_lon']), 'b', name)
-    n_bus_routes = 0
-    for trip_id, seqs in trips.items():
-        seqs.sort()
-        s = [bus_idx[sid] for _, sid in seqs if sid in bus_idx]
-        s = [x for i, x in enumerate(s) if i == 0 or x != s[i - 1]]
-        if len(s) < 2:
+    # ---------------- bus + boat (national GTFS) ----------------
+    gstops = {r['stop_id']: r for r in rows(z, 'stops.txt')}
+    groutes = {r['route_id']: r for r in rows(z, 'routes.txt') if r['route_type'] in ('3', '4')}
+    trips = {}
+    for t in rows(z, 'trips.txt'):
+        if t['route_id'] in groutes:
+            trips[t['trip_id']] = t
+    seqs = defaultdict(list)
+    for st in rows(z, 'stop_times.txt'):
+        if st['trip_id'] in trips:
+            seqs[st['trip_id']].append((int(st['stop_sequence']), st['stop_id']))
+    headways = defaultdict(list)
+    for f in rows(z, 'frequencies.txt'):
+        if f['trip_id'] in trips:
+            headways[f['trip_id']].append((hhmm(f['start_time']), hhmm(f['end_time']), int(f['headway_secs']) / 60))
+
+    def in_bbox(sid):
+        s = gstops.get(sid)
+        if not s:
+            return False
+        lat, lng = float(s['stop_lat']), float(s['stop_lon'])
+        return BBOX[0] <= lat <= BBOX[1] and BBOX[2] <= lng <= BBOX[3]
+
+    # longest trip per (route, direction)
+    best = {}
+    for tid, seq in seqs.items():
+        t = trips[tid]
+        key = (t['route_id'], t.get('direction_id') or '0')
+        if key not in best or len(seq) > len(seqs[best[key]]):
+            best[key] = tid
+
+    stop_idx = {}
+    counts = defaultdict(int)
+    skipped = defaultdict(int)
+    for (rid, direction), tid in sorted(best.items()):
+        r = groutes[rid]
+        if r['agency_id'] in EXCLUDE_AGENCIES:
+            skipped['excluded agency'] += 1
             continue
-        meta = route_meta.get(trip_id, {})
-        long_name = meta.get('route_long_name', '')
-        m = re.search(r'\((.*)\)', long_name)
-        routes.append({'k': 'b', 'f': 'bus', 'id': f'bus{trip_id}',
-                       'n': meta.get('route_short_name', trip_id),
-                       'd': m.group(1) if m else '', 's': s})
-        n_bus_routes += 1
-    print(f"bus: {len(bus_idx)} stops, {n_bus_routes} route-directions")
-
-    # ---------------- boat (OSM) ----------------
-    boat = json.load(open(BOAT_PATH, encoding='utf-8'))
-    pier_pts = [f for f in boat['features'] if f['geometry']['type'] == 'Point']
-    piers = []   # merged piers: [lat, lng, name]
-    for f in pier_pts:
-        lng, lat = f['geometry']['coordinates']
-        name = f['properties'].get('name', '')
-        for p in piers:
-            if hav_m((lat, lng), (p[0], p[1])) < PIER_MERGE_M:
-                p[2] = p[2] or name
-                break
+        seq = [sid for _, sid in sorted(seqs[tid])]
+        if len(seq) < 2 or sum(map(in_bbox, seq)) / len(seq) < IN_BBOX_SHARE:
+            skipped['outside Bangkok'] += 1
+            continue
+        if r['route_type'] == '3':
+            kind, fare = 'b', ('bus_tsb' if r['agency_id'] == 'TSB' else 'bus')
         else:
-            piers.append([lat, lng, name])
-    pier_idx = [None] * len(piers)
-    unmatched = []
-    for f in boat['features']:
-        g = f['geometry']
-        if g['type'] == 'Point':
+            kind = 'o'
+            if r['agency_id'].startswith('TSB'):
+                fare = 'smart_ferry'
+            else:
+                text = r['route_short_name'] + ' ' + r['route_long_name']
+                fare = next((f for pat, f in BOAT_FARES if re.search(pat, text)), None)
+            if not fare:
+                skipped['unclassified boat'] += 1
+                print('  skip boat:', r['route_short_name'], r['route_long_name'][:60])
+                continue
+        idxs = []
+        for sid in seq:
+            if sid not in stop_idx:
+                s = gstops[sid]
+                en, th = split_name(s['stop_name'])
+                stop_idx[sid] = stops.add(float(s['stop_lat']), float(s['stop_lon']), kind, en, th)
+            i = stop_idx[sid]
+            if not idxs or idxs[-1] != i:
+                idxs.append(i)
+        en, th = split_name(r['route_long_name'])
+        h = None
+        if headways.get(tid):
+            hw = headways[tid]
+            peak = [x for x in hw if x[0] <= 8 * 60 < x[1]]
+            h = round((peak or sorted(hw, key=lambda x: x[2]))[0][2])
+        route = {'k': kind, 'f': fare, 'id': f'g{rid}-{direction}',
+                 'n': r['route_short_name'].strip(), 'd': en, 'dTh': th, 's': idxs}
+        if h:
+            route['h'] = h
+        routes.append(route)
+        counts[fare] += 1
+    print('gtfs routes kept:', dict(counts))
+    print('gtfs routes skipped:', dict(skipped))
+
+    # ---------------- unnamed hail-and-ride stops ----------------
+    # The feed labels ~40% of stops "visual stop / จุดขึ้นลง". Name them after
+    # the nearest named stop within NEAR_NAME_M, otherwise leave them blank
+    # (the client shows "Bus stop").
+    named_cell = defaultdict(list)
+    for i, row in enumerate(stops.rows):
+        if not is_placeholder(row):
+            named_cell[(int(row[0] / 0.005), int(row[1] / 0.005))].append(i)
+    renamed = blanked = 0
+    for row in stops.rows:
+        if not is_placeholder(row):
             continue
-        name = f['properties'].get('name', '')
-        svc = next(((fid, disp) for pat, fid, disp in BOAT_SERVICES if re.search(pat, name)), None)
-        if not svc:
-            unmatched.append(name)
-            continue
-        parts = [g['coordinates']] if g['type'] == 'LineString' else g['coordinates']
-        line = [(c[1], c[0]) for part in parts for c in part]
-        cum = [0.0]
-        for a, b in zip(line, line[1:]):
-            cum.append(cum[-1] + hav_m(a, b))
-        hits = []
-        for i, p in enumerate(piers):
-            best, pos = min((hav_m((p[0], p[1]), q), cum[j]) for j, q in enumerate(line))
-            if best <= PIER_TO_ROUTE_M:
-                hits.append((pos, i))
-        hits.sort()
-        seq = []
-        for _, i in hits:
-            if pier_idx[i] is None:
-                pier_idx[i] = stops.add(piers[i][0], piers[i][1], 'o', piers[i][2])
-            seq.append(pier_idx[i])
-        if len(seq) >= 2:
-            routes.append({'k': 'o', 'f': svc[0], 'id': f'boat{len(routes)}', 'n': svc[1],
-                           'd': name, 's': seq})
-            print(f"  boat {svc[0]:18s} {len(seq):3d} piers  {name}")
-    if unmatched:
-        print('  unclassified boat routes (skipped):', unmatched)
+        best_i, best_d = None, NEAR_NAME_M
+        for dr in (-1, 0, 1):
+            for dc in (-1, 0, 1):
+                for j in named_cell[(int(row[0] / 0.005) + dr, int(row[1] / 0.005) + dc)]:
+                    d = hav_m(row[:2], stops.rows[j][:2])
+                    if d < best_d:
+                        best_i, best_d = j, d
+        if best_i is None:
+            row[3], row[4] = '', ''
+            blanked += 1
+        else:
+            ref = stops.rows[best_i]
+            row[3] = 'near ' + (ref[3] or ref[4]) if (ref[3] or ref[4]) else ''
+            row[4] = 'ใกล้ ' + ref[4] if ref[4] else ''
+            renamed += 1
+    print(f'placeholder stops: {renamed} named after a nearby stop, {blanked} left unnamed')
 
     # ---------------- interchanges ----------------
     bus_routes_at = defaultdict(set)
@@ -173,40 +253,41 @@ def main():
         if r['k'] == 'b':
             for s in r['s']:
                 bus_routes_at[s].add(r['n'])
-    bus_stop_ids = [i for i, row in enumerate(stops.rows) if row[2] == 'b']
     cell = defaultdict(list)
-    for i in bus_stop_ids:
-        cell[(int(stops.rows[i][0] / 0.005), int(stops.rows[i][1] / 0.005))].append(i)
+    for i, row in enumerate(stops.rows):
+        if row[2] == 'b':
+            cell[(int(row[0] / 0.005), int(row[1] / 0.005))].append(i)
     groups = {}
     for code, i in code_idx.items():
-        lat, lng, _, name = stops.rows[i]
+        lat, lng, _, name, th = stops.rows[i]
         served = set()
         for dr in (-1, 0, 1):
             for dc in (-1, 0, 1):
                 for b in cell[(int(lat / 0.005) + dr, int(lng / 0.005) + dc)]:
                     if hav_m((lat, lng), stops.rows[b][:2]) <= INTERCHANGE_RADIUS_M:
                         served |= bus_routes_at[b]
-        g = groups.setdefault(name, {'name': name, 'nameTh': names_th[i], 'lat': lat, 'lng': lng,
+        g = groups.setdefault(name, {'name': name, 'nameTh': th, 'lat': lat, 'lng': lng,
                                      'codes': [], 'busRoutes': set()})
         g['codes'].append(code)
         g['busRoutes'] |= served
     interchanges = []
     for g in groups.values():
-        if not g['busRoutes']:
-            continue
-        g['busRoutes'] = sorted(g['busRoutes'], key=lambda x: (len(x), x))
-        interchanges.append(g)
+        if g['busRoutes']:
+            g['busRoutes'] = sorted(g['busRoutes'])
+            interchanges.append(g)
     interchanges.sort(key=lambda g: -len(g['busRoutes']))
-    print(f"interchanges: {len(interchanges)}; top: " +
-          ', '.join(f"{g['name']}({len(g['busRoutes'])})" for g in interchanges[:10]))
+    print('interchanges:', len(interchanges), '; top:',
+          ', '.join(f"{g['name']}({len(g['busRoutes'])})" for g in interchanges[:8]))
 
     out = {
         'meta': {
             'built': date.today().isoformat(),
+            'feedVersion': feed_info.get('feed_version', ''),
             'sources': [
-                'Rail stations: OpenStreetMap contributors (ODbL)',
-                'Bus routes and stops: BMTA GTFS via Longdo Map',
-                'Boat routes and piers: OpenStreetMap contributors (ODbL)',
+                'Rail stations and lines: OpenStreetMap contributors (ODbL)',
+                'Bus and boat routes, stops and headways: Office of Transport and Traffic '
+                'Policy and Planning (OTP) national GTFS feed, CC BY 4.0, version '
+                + feed_info.get('feed_version', '?'),
             ],
         },
         'stops': stops.rows,
@@ -217,8 +298,9 @@ def main():
     }
     with open(OUT_PATH, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, separators=(',', ':'))
-    print(f"wrote {OUT_PATH} ({os.path.getsize(OUT_PATH) / 1024:.0f} KB), "
-          f"{len(stops.rows)} stops, {len(routes)} routes")
+    n_nodes = len(stops.rows) + sum(len(r['s']) for r in routes)
+    print(f"wrote {OUT_PATH} ({os.path.getsize(OUT_PATH) / 1024:.0f} KB): "
+          f"{len(stops.rows)} stops, {len(routes)} routes, ~{n_nodes} graph nodes")
 
 
 if __name__ == '__main__':
